@@ -1,0 +1,247 @@
+// protolint:disable MAX_LINE_LENGTH
+
+// Frequenz Dispatch API - Common Messages
+//
+// Copyright:
+// Copyright 2022-2026 Frequenz Energy-as-a-Service GmbH
+//
+// License:
+// MIT
+
+syntax = "proto3";
+
+package frequenz.api.common.dispatch.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+import "frequenz/api/common/v1alpha8/microgrid/electrical_components/electrical_components.proto";
+import "frequenz/api/common/v1alpha8/types/interval.proto";
+
+// Represents a dispatches data, including its type, start time, duration,
+// and target microgrid components.
+message DispatchData {
+  // The dispatch type. Downstream applications that consume the dispatch API
+  // are responsible for understanding and processing this field.
+  string type = 1;
+
+  // The dispatch start time in UTC. For reoccuring dispatches this is when
+  // the first time execution occurs.
+  google.protobuf.Timestamp start_time = 2;
+
+  // Duration in seconds. If not set, the dispatch has an indefinite duration.
+  // A duration of 0 indicates a dispatch that immediately starts and ends.
+  optional uint32 duration = 3;
+
+  // The components this dispatch should apply to.
+  TargetComponents target = 4;
+
+  // If false, the dispatch is temporarily disabled without being deleted.
+  bool is_active = 5;
+
+  // If true, the dispatch is executed for logging/monitoring without
+  // affecting microgrid components.
+  bool is_dry_run = 6;
+
+  // The dispatch payload (max 50 KB, max 5 levels nesting).
+  google.protobuf.Struct payload = 7;
+
+  // The recurrence rule for recurring dispatches.
+  RecurrenceRule recurrence = 8;
+}
+
+// Represents the metadata of a dispatch.
+message DispatchMetadata {
+  // Unique identifier of the microgrid dispatch.
+  uint64 dispatch_id = 1;
+
+  // UTC Timestamp when the order was created.
+  google.protobuf.Timestamp create_time = 2;
+
+  // UTC time of the last update to the order.
+  google.protobuf.Timestamp update_time = 3;
+
+  // UTC Timestamp when the dispatch will stop working. None if the dispatch
+  // has indefinite duration.
+  google.protobuf.Timestamp end_time = 4;
+}
+
+// Represents a dispatch, including its metadata and data.
+message Dispatch {
+  // Dispatch Metadata (id, create time, etc).
+  DispatchMetadata metadata = 1;
+
+  // The dispatch data.
+  DispatchData data = 2;
+}
+
+// Parameter for controlling which components a dispatch applies to.
+message TargetComponents {
+  // Wrapper for controlling dispatches with a set of component IDs.
+  message IdSet {
+    // Set of component IDs.
+    repeated uint64 ids = 1;
+  }
+
+  // Deprecated: Use `CategoryTypeSet` instead.
+  message CategorySet {
+    option deprecated = true;
+    // Set of component categories.
+    repeated frequenz.api.common.v1alpha8.microgrid.electrical_components
+        .ElectricalComponentCategory categories = 1;
+  }
+
+  // Wrapper for controlling dispatches with component categories and types.
+  message CategoryTypeSet {
+    // Set of component categories.
+    repeated CategoryAndType categories = 1;
+  }
+
+  // A tuple of a required category and an optional type.
+  message CategoryAndType {
+    // The category of the target component (required).
+    frequenz.api.common.v1alpha8.microgrid.electrical_components
+        .ElectricalComponentCategory category = 1;
+
+    // The type of the target component (optional).
+    oneof type {
+      frequenz.api.common.v1alpha8.microgrid.electrical_components.BatteryType
+          battery = 2;
+      frequenz.api.common.v1alpha8.microgrid.electrical_components.InverterType
+          inverter = 3;
+      frequenz.api.common.v1alpha8.microgrid.electrical_components.EvChargerType
+          ev_charger = 4;
+    }
+  }
+
+  oneof components {
+    // Set of component IDs.
+    IdSet component_ids = 1;
+
+    // Deprecated: Component categories. Use `CategoryTypeSet` instead.
+    CategorySet component_categories = 2 [deprecated = true];
+
+    // Component categories with optional types.
+    CategoryTypeSet component_categories_types = 3;
+  }
+}
+
+// Ruleset governing when and how a dispatch should re-occur.
+//
+// Adheres closely to the iCalendar specification (RFC5545).
+message RecurrenceRule {
+  // Day of the week.
+  enum Weekday {
+    WEEKDAY_UNSPECIFIED = 0;
+    WEEKDAY_MONDAY = 1;
+    WEEKDAY_TUESDAY = 2;
+    WEEKDAY_WEDNESDAY = 3;
+    WEEKDAY_THURSDAY = 4;
+    WEEKDAY_FRIDAY = 5;
+    WEEKDAY_SATURDAY = 6;
+    WEEKDAY_SUNDAY = 7;
+  }
+
+  // Frequency of the recurrence.
+  enum Frequency {
+    FREQUENCY_UNSPECIFIED = 0;
+    FREQUENCY_MINUTELY = 1;
+    FREQUENCY_HOURLY = 2;
+    FREQUENCY_DAILY = 3;
+    FREQUENCY_WEEKLY = 4;
+    FREQUENCY_MONTHLY = 5;
+    FREQUENCY_YEARLY = 6;
+  }
+
+  // Controls when a recurring dispatch should end.
+  message EndCriteria {
+    oneof count_or_until {
+      // Number of times to recur (1-4096).
+      uint32 count = 1;
+
+      // End time in UTC.
+      google.protobuf.Timestamp until_time = 2;
+    }
+  }
+
+  // The frequency specifier.
+  Frequency freq = 1;
+
+  // How often to recur based on the frequency (1-10000).
+  uint32 interval = 2;
+
+  // When this dispatch should end.
+  EndCriteria end_criteria = 3;
+
+  // On which minute(s) of the hour (0-59).
+  repeated uint32 byminutes = 4;
+
+  // On which hour(s) of the day (0-23).
+  repeated uint32 byhours = 5;
+
+  // On which day(s) of the week.
+  repeated Weekday byweekdays = 6;
+
+  // On which day(s) of the month (1-31 or -31 to -1).
+  repeated int32 bymonthdays = 7;
+
+  // On which month(s) of the year (1-12).
+  repeated uint32 bymonths = 8;
+}
+
+// Field to sort by.
+enum SortField {
+  SORT_FIELD_UNSPECIFIED = 0;
+  SORT_FIELD_START_TIME = 1;
+  SORT_FIELD_CREATE_TIME = 2;
+  SORT_FIELD_LAST_UPDATE_TIME = 3;
+}
+
+// Sort order.
+enum SortOrder {
+  SORT_ORDER_UNSPECIFIED = 0;
+  SORT_ORDER_ASCENDING = 1;
+  SORT_ORDER_DESCENDING = 2;
+}
+
+// Parameters for sorting list requests.
+message SortOptions {
+  // Field to sort by.
+  SortField sort_field = 1;
+
+  // Sort order.
+  SortOrder sort_order = 2;
+}
+
+// Parameters for filtering the dispatch list.
+message DispatchFilter {
+  // Optional filter by component ID or category.
+  repeated TargetComponents targets = 1;
+
+  // Optional filter by active status.
+  optional bool is_active = 2;
+
+  // Optional filter by dry run status.
+  optional bool is_dry_run = 3;
+
+  // Optional filter by recurrence fields.
+  oneof recurrence {
+    // True: only recurring. False: only non-recurring.
+    bool is_recurring = 4;
+  }
+
+  // Optional filter by start time interval.
+  frequenz.api.common.v1alpha8.types.Interval start_time_interval = 5;
+
+  // Optional filter by end time interval.
+  frequenz.api.common.v1alpha8.types.Interval end_time_interval = 6;
+
+  // Optional filter by update time interval.
+  frequenz.api.common.v1alpha8.types.Interval update_time_interval = 7;
+
+  // Optional filter by dispatch IDs.
+  repeated uint64 dispatch_ids = 8;
+
+  // Optional free-text search filter (matches id (#N) and type).
+  repeated string queries = 9;
+}
